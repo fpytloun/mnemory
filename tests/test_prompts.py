@@ -88,6 +88,76 @@ def test_dedup_parser_rejects_cross_fact_target() -> None:
     assert decided == set()
 
 
+def test_dedup_parser_accepts_skip_echoing_matched_memory() -> None:
+    # Shapes observed from Qwen3 and Mistral-Small on vLLM (issue #24).
+    _, _, id_mapping = build_dedup_prompt(
+        [
+            {
+                "index": 0,
+                "text": "User lives in Berlin",
+                "candidates": [{"id": "berlin", "text": "User lives in Berlin"}],
+            },
+            {
+                "index": 1,
+                "text": "User works for ACME",
+                "candidates": [{"id": "acme", "text": "User works for ACME"}],
+            },
+            {"index": 2, "text": "User has a dog named Rex", "candidates": []},
+        ]
+    )
+    response = json.dumps(
+        {
+            "decisions": [
+                {
+                    "fact_index": 0,
+                    "action": "SKIP",
+                    "target_id": "0",
+                    "text": "User lives in Berlin",
+                },
+                {"fact_index": 1, "action": "SKIP", "target_id": "1", "text": ""},
+                {
+                    "fact_index": 2,
+                    "action": "ADD",
+                    "target_id": None,
+                    "text": "User has a dog named Rex",
+                },
+            ]
+        }
+    )
+    facts = [
+        {"text": "User lives in Berlin"},
+        {"text": "User works for ACME"},
+        {"text": "User has a dog named Rex"},
+    ]
+
+    actions, decided = parse_dedup_response(response, id_mapping, facts)
+
+    assert decided == {0, 1, 2}
+    assert [(a["action"], a["target_id"], a["text"]) for a in actions] == [
+        ("SKIP", None, "User lives in Berlin"),
+        ("SKIP", None, "User works for ACME"),
+        ("ADD", None, "User has a dog named Rex"),
+    ]
+
+
+def test_dedup_parser_rejects_add_with_target() -> None:
+    _, _, id_mapping = build_dedup_prompt(
+        [{"index": 0, "text": "fact", "candidates": [{"id": "m", "text": "c"}]}]
+    )
+    response = json.dumps(
+        {
+            "decisions": [
+                {"fact_index": 0, "action": "ADD", "target_id": "0", "text": "fact"}
+            ]
+        }
+    )
+
+    assert parse_dedup_response(response, id_mapping, [{"text": "fact"}]) == (
+        [],
+        set(),
+    )
+
+
 def test_dedup_parser_rejects_invalid_field_types() -> None:
     response = json.dumps(
         {"decisions": [{"fact_index": 0, "action": 1, "text": ["invalid"]}]}

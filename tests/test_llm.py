@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from mnemory.config import LLMConfig
 from mnemory.llm import LLMClient, _clean_response, parse_json_response
@@ -190,6 +190,15 @@ class TestOpenWeightServers:
         text = '{"text": "User wrote </think> in a prompt"}'
         assert parse_json_response(text) == {"text": "User wrote </think> in a prompt"}
 
+    def test_keeps_think_tag_in_answer_after_reasoning(self):
+        text = 'Let me check.\n</think>\n{"text": "User wrote <think>x</think>"}'
+        assert parse_json_response(text) == {"text": "User wrote <think>x</think>"}
+
+    def test_keeps_plain_text_answer_with_think_tag(self):
+        assert _clean_response("The closing tag is </think>.") == (
+            "The closing tag is </think>."
+        )
+
     def test_drops_reasoning_effort_rejected_by_ollama(self, monkeypatch):
         requests = []
 
@@ -233,6 +242,62 @@ class TestOpenWeightServers:
 
         assert requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
         assert requests[0]["max_tokens"] == 4096
+
+    def test_fixes_parameter_named_in_reasoning_model_error(self, monkeypatch):
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            requests.append(body)
+            if "max_tokens" in body:
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "Unsupported parameter 'max_tokens' "
+                            "for this reasoning model",
+                            "param": None,
+                            "code": None,
+                        }
+                    },
+                )
+            return _completion('{"ok": true}')
+
+        client = _client_with_server(handler, monkeypatch, reasoning_effort="low")
+        client.generate([{"role": "user", "content": "hi"}])
+
+        assert requests[-1]["reasoning_effort"] == "low"
+        assert requests[-1]["max_completion_tokens"] == 16384
+
+    def test_unrelated_bad_request_keeps_parameters(self, monkeypatch):
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content))
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "This model's maximum context length is 8192 "
+                        "tokens. However, you requested 16484 tokens "
+                        "(100 in the messages, 16384 in the completion).",
+                        "type": "BadRequestError",
+                        "param": None,
+                        "code": 400,
+                    }
+                },
+            )
+
+        client = _client_with_server(handler, monkeypatch, reasoning_effort="low")
+
+        with pytest.raises(BadRequestError):
+            client.generate([{"role": "user", "content": "hi"}])
+        assert len(requests) == 1
+
+    def test_rejects_extra_body_overriding_request_fields(self, monkeypatch):
+        monkeypatch.setenv("LLM_EXTRA_BODY", '{"reasoning_effort": "high"}')
+        with pytest.raises(ValueError, match="reasoning_effort"):
+            LLMConfig()
 
     def test_rejects_non_object_extra_body(self, monkeypatch):
         monkeypatch.setenv("LLM_EXTRA_BODY", "[1]")

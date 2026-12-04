@@ -272,12 +272,14 @@ class LLMClient:
         param = error_body.get("param") or ""
         code = error_body.get("code") or ""
 
-        if code not in ("unsupported_parameter", "unsupported_value"):
+        if not param and not code:
             # Self-hosted servers (vLLM, Ollama) report rejected fields
             # only in the message, without OpenAI's param/code fields.
             param = _rejected_param_from_message(
                 str(error_body.get("message") or ""), params
             )
+        elif code not in ("unsupported_parameter", "unsupported_value"):
+            return False
         if not param:
             return False
 
@@ -320,15 +322,21 @@ class LLMClient:
 
 
 def _rejected_param_from_message(message: str, params: dict[str, Any]) -> str:
-    """Identify an optional request parameter named in a provider error."""
+    """Identify a request parameter that a provider error rejects.
+
+    Only explicit "unsupported" / "does not support" rejections count, so
+    unrelated validation errors (e.g. context length) are not masked.
+    """
     lowered = message.lower()
-    if "reasoning_effort" in params and (
-        "reasoning" in lowered or "thinking" in lowered
-    ):
-        return "reasoning_effort"
-    for name in ("max_tokens", "temperature"):
-        if name in params and name in lowered and "unsupported" in lowered:
+    if "unsupported" not in lowered and "not support" not in lowered:
+        return ""
+    # A message naming a parameter outranks the generic thinking phrase:
+    # "Unsupported parameter 'max_tokens' for this reasoning model".
+    for name in ("max_tokens", "temperature", "reasoning_effort"):
+        if name in params and name in lowered:
             return name
+    if "reasoning_effort" in params and "support thinking" in lowered:
+        return "reasoning_effort"
     return ""
 
 
@@ -339,14 +347,8 @@ def _clean_response(text: str) -> str:
     include <think>...</think> reasoning blocks. Strip these to get
     clean JSON.
     """
-    # Remove <think>...</think> blocks (DeepSeek reasoning)
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-
-    # Thinking models served without a reasoning parser (e.g. Qwen3 on
-    # vLLM) open <think> in the chat template, so the content starts with
-    # reasoning text and contains only the closing tag.
-    if "</think>" in text and not text.lstrip().startswith(("{", "[", "```")):
-        text = text.rsplit("</think>", 1)[1]
+    # Remove a leading <think>...</think> block (DeepSeek reasoning)
+    text = re.sub(r"^\s*<think>.*?</think>", "", text, flags=re.DOTALL)
 
     # Remove markdown code fences
     text = text.strip()
@@ -369,23 +371,31 @@ def parse_json_response(text: str) -> dict[str, Any]:
         ValueError: If no valid JSON can be extracted.
     """
     text = _clean_response(text)
+    candidates = [text]
+    # Thinking models served without a reasoning parser (e.g. Qwen3 on
+    # vLLM) open <think> in the chat template, so the content starts with
+    # reasoning and contains only the closing tag. Try the text after it.
+    if "</think>" in text:
+        candidates.append(_clean_response(text.split("</think>", 1)[1]))
 
     # Direct parse
-    try:
-        result = json.loads(text)
-        if isinstance(result, dict):
-            return result
-    except json.JSONDecodeError:
-        pass
-
-    # Fallback: find JSON object in text
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
+    for candidate in candidates:
         try:
-            result = json.loads(match.group())
+            result = json.loads(candidate)
             if isinstance(result, dict):
                 return result
         except json.JSONDecodeError:
             pass
+
+    # Fallback: find JSON object in text
+    for candidate in reversed(candidates):
+        match = re.search(r"\{.*\}", candidate, re.DOTALL)
+        if match:
+            try:
+                result = json.loads(match.group())
+                if isinstance(result, dict):
+                    return result
+            except json.JSONDecodeError:
+                pass
 
     raise ValueError(f"Could not parse JSON from LLM response: {text[:200]}")

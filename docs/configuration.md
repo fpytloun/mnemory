@@ -67,8 +67,10 @@ EMBED_BASE_URL=https://api.openai.com/v1
 
 ### Self-hosted open-weight models
 
-Any OpenAI-compatible server works: vLLM, Ollama, llama.cpp, LM Studio, TEI.
-The LLM must support `response_format` with `json_schema` or `json_object`.
+mnemory uses the OpenAI-compatible `/v1/chat/completions` and `/v1/embeddings`
+endpoints, so self-hosted servers such as vLLM, Ollama, llama.cpp, LM Studio or
+TEI can serve the LLM and the embeddings. The LLM must support `response_format`
+with `json_schema` or `json_object`.
 
 ```bash
 LLM_BASE_URL=http://vllm:8000/v1
@@ -77,7 +79,7 @@ LLM_MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507
 EMBED_MODEL=BAAI/bge-m3
 EMBED_DIMS=1024                 # the model's native output size
 # Thinking models without a server-side reasoning parser: turn thinking off
-LLM_EXTRA_BODY={"chat_template_kwargs": {"enable_thinking": false}}
+LLM_EXTRA_BODY='{"chat_template_kwargs": {"enable_thinking": false}}'
 # Do not send the standalone reasoning defaults to non-reasoning models
 FIND_REASONING_EFFORT=
 FSCK_REASONING_EFFORT=
@@ -88,8 +90,10 @@ CONSOLIDATION_REASONING_EFFORT=
   nomic-embed-text: 768). mnemory sends it as `dimensions` and drops the
   parameter when the server rejects it (vLLM does this for models without
   Matryoshka support). A size mismatch fails with a clear error.
-- Reasoning text that a thinking model writes into the content, with or
-  without the opening `<think>` tag, is removed before parsing. Turning
+  Changing the embedding model or `EMBED_DIMS` on an existing instance does
+  not resize the Qdrant collection; stored memories must be reindexed.
+- Reasoning text that a thinking model writes before its JSON answer, with or
+  without the opening `<think>` tag, is ignored when parsing. Turning
   thinking off is still faster and more reliable for structured output.
 - `reasoning_effort` is dropped automatically when the server rejects it
   (Ollama with non-thinking models). Servers that silently ignore it need no

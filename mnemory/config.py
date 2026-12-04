@@ -150,6 +150,21 @@ class LLMConfig:
     def __post_init__(self) -> None:
         from mnemory.inference import managed_endpoint, token_supplier
 
+        reserved = {
+            "model",
+            "messages",
+            "temperature",
+            "max_tokens",
+            "max_completion_tokens",
+            "response_format",
+            "reasoning_effort",
+        } & set(self.extra_body)
+        if reserved:
+            raise ValueError(
+                f"LLM_EXTRA_BODY must not set {sorted(reserved)}; "
+                "use the dedicated settings instead"
+            )
+
         endpoint = managed_endpoint()
         if endpoint:
             self.base_url = endpoint

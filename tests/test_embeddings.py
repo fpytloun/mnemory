@@ -6,7 +6,7 @@ import json
 
 import httpx
 import pytest
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from mnemory.config import EmbedConfig
 from mnemory.embeddings import EmbeddingClient
@@ -87,6 +87,35 @@ def test_sends_dimensions_when_supported(monkeypatch):
 
     assert len(client.embed("a")) == 256
     assert requests[0]["dimensions"] == 256
+
+
+def test_unrelated_bad_request_keeps_dimensions(monkeypatch):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        if body["input"] == ["too long text about dimensions"]:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Input 'too long text about dimensions' exceeds "
+                        "the maximum context length",
+                        "type": "BadRequestError",
+                        "param": None,
+                        "code": 400,
+                    }
+                },
+            )
+        return _embeddings(1, body["dimensions"])
+
+    client = _client(handler, monkeypatch, dims=256)
+
+    with pytest.raises(BadRequestError):
+        client.embed("too long text about dimensions")
+    assert len(client.embed("ok")) == 256
+    assert [("dimensions" in r) for r in requests] == [True, True]
 
 
 def test_reports_dimension_mismatch(monkeypatch):

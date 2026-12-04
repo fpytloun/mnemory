@@ -25,6 +25,19 @@ def _observe_embedding(method: str, duration: float) -> None:
         collector.observe_embedding_duration("dense", method, duration)
 
 
+def _rejects_dimensions(error: BadRequestError) -> bool:
+    """True when the provider explicitly rejects the dimensions parameter."""
+    body = error.body if isinstance(error.body, dict) else {}
+    if body.get("param") == "dimensions":
+        return True
+    message = str(body.get("message") or "").lower()
+    # vLLM: 'Model "BAAI/bge-m3" does not support matryoshka representation'
+    return "matryoshka" in message or (
+        "dimensions" in message
+        and ("not support" in message or "unsupported" in message)
+    )
+
+
 class EmbeddingClient:
     """Cached OpenAI-compatible embedding client.
 
@@ -97,26 +110,25 @@ class EmbeddingClient:
 
     def _create(self, texts: list[str]) -> list[list[float]]:
         """Call the embeddings API and return vectors in input order."""
-        while True:
-            kwargs = {"dimensions": self._dims} if self._send_dimensions else {}
-            try:
-                response = self._client.embeddings.create(
-                    input=texts, model=self._model, **kwargs
-                )
-                break
-            except BadRequestError as e:
-                message = str(e).lower()
-                if not self._send_dimensions or not (
-                    "dimension" in message or "matryoshka" in message
-                ):
-                    raise
-                logger.info(
-                    "Embedding model %s does not accept dimensions, "
-                    "using its native size",
-                    self._model,
-                )
-                self._send_dimensions = False
+        if not self._send_dimensions:
+            return self._request(texts)
+        try:
+            return self._request(texts, dimensions=self._dims)
+        except BadRequestError as e:
+            if not _rejects_dimensions(e):
+                raise
+        vectors = self._request(texts)
+        logger.info(
+            "Embedding model %s does not accept dimensions, using its native size",
+            self._model,
+        )
+        self._send_dimensions = False
+        return vectors
 
+    def _request(self, texts: list[str], **kwargs: int) -> list[list[float]]:
+        response = self._client.embeddings.create(
+            input=texts, model=self._model, **kwargs
+        )
         vectors = [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
         for vector in vectors:
             if len(vector) != self._dims:

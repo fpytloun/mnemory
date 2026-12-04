@@ -3396,12 +3396,12 @@ For each fact, choose ONE action:
   from new user evidence. Set target_id to the existing memory's ID.
 - **SKIP**: The fact is already fully captured by an existing memory.
   Use this for assistant text, summaries, recalled text, or repeated evidence.
+  Set target_id to null. The text field repeats the extracted fact.
 
 **CRITICAL**: When an existing memory already captures the same information
 as the extracted fact (same meaning, same subject), you MUST use SKIP.
 Do NOT add duplicates. Duplicates waste storage and confuse the user.
-An empty decisions array is a perfectly valid response when all facts
-are already known.
+Return exactly one decision for EVERY fact, including skipped facts.
 
 ### Subject preservation
 
@@ -3418,7 +3418,7 @@ are already known.
 
 Facts: [{{"index": 0, "text": "User's email is john@example.com"}}]
 Existing for fact 0: [{{"id": "0", "text": "User's email is john@example.com"}}]
-→ Decision: SKIP (already captured exactly)
+→ Decision: SKIP target_id=null (already captured exactly)
 
 Facts: [{{"index": 0, "text": "User lives in Berlin"}}]
 Existing for fact 0: [{{"id": "0", "text": "User lives in Prague"}}]
@@ -3426,17 +3426,19 @@ Existing for fact 0: [{{"id": "0", "text": "User lives in Prague"}}]
 
 Facts: [{{"index": 0, "text": "User has a cat named Luna"}}]
 Existing for fact 0: []
-→ Decision: ADD (no existing memories match)
+→ Decision: ADD target_id=null (no existing memories match)
 
 Facts: [{{"index": 0, "text": "User works at Google"}}]
 Existing for fact 0: [{{"id": "0", "text": "User is a software engineer at Google"}}]
-→ Decision: SKIP (the existing memory already captures that User works at Google, \
-with even more detail)
+→ Decision: SKIP target_id=null (the existing memory already captures that User \
+works at Google, with even more detail)
 
 ## Output Format
 
-Return a JSON object with a "decisions" array. Each entry must have ALL
-fields: fact_index, action, target_id, text.
+Return a JSON object with a "decisions" array with one entry per fact.
+Each entry must have ALL fields: fact_index, action, target_id, text.
+target_id is the existing memory ID for UPDATE and CONFIRM, and null for
+ADD and SKIP.
 
 Return ONLY the JSON object. No explanation, no markdown."""
 
@@ -3478,7 +3480,8 @@ DEDUP_SCHEMA: dict[str, Any] = {
                             "description": (
                                 "Final memory text. For ADD: the extracted "
                                 "fact. For UPDATE: the merged/updated text. "
-                                "For CONFIRM/SKIP: the existing memory text."
+                                "For CONFIRM: the existing memory text. "
+                                "For SKIP: the extracted fact."
                             ),
                         },
                     },
@@ -3563,8 +3566,8 @@ Journal code, not the model, determines whether the evidence root is independent
             + system_prompt[end:]
         )
         system_prompt = system_prompt.replace("prefer ADD.", "prefer SKIP.").replace(
-            "→ Decision: SKIP (already captured exactly)",
-            "→ Decision: CONFIRM (full semantic equivalence)",
+            "→ Decision: SKIP target_id=null (already captured exactly)",
+            '→ Decision: CONFIRM target_id="0" (full semantic equivalence)',
         )
 
     messages = [
@@ -3597,7 +3600,7 @@ def parse_dedup_response(
         - actions: List of action dicts compatible with _execute_action(),
           each with: text, action, target_id, old_memory, memory_type,
           categories, importance, pinned, event_date.
-          SKIP actions are filtered out of this list.
+          SKIP decisions are included with target_id None.
         - decided_indices: Set of all fact_index values the LLM addressed
           (including SKIPs), used to detect unmentioned facts.
     """
@@ -3658,13 +3661,20 @@ def parse_dedup_response(
                 logger.warning("Invalid or duplicate fact_index in dedup response")
             return [], set()
 
+        raw_target = entry.get("target_id")
+        if action == "SKIP":
+            # SKIP mutates nothing, so the referenced memory and the echoed
+            # text are informational. Models commonly fill both with the
+            # matched memory; fall back to the extracted fact text.
+            raw_target = None
+            text = text or str(fact_by_index[fact_index].get("text", "")).strip()
+
         if not text or action not in ("ADD", "UPDATE", "CONFIRM", "SKIP"):
             if not silent:
                 logger.warning("Invalid dedup decision for fact %d", fact_index)
             return [], set()
 
-        raw_target = entry.get("target_id")
-        if action in ("ADD", "SKIP") and raw_target is not None:
+        if action == "ADD" and raw_target is not None:
             if not silent:
                 logger.warning("%s action has unexpected target_id", action)
             return [], set()

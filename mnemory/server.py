@@ -221,6 +221,8 @@ def _get_fsck_service():
                 api_key=cfg.llm.api_key,
                 temperature=cfg.llm.temperature,
                 reasoning_effort=cfg.llm.reasoning_effort,
+                max_tokens=cfg.llm.max_tokens,
+                extra_body=cfg.llm.extra_body,
             )
             fsck_llm = LLMClient(fsck_llm_config)
         else:
@@ -2341,6 +2343,8 @@ async def lifespan(app):
             api_key=cfg.llm.api_key,
             temperature=cfg.llm.temperature,
             reasoning_effort=consolidation_reasoning,
+            max_tokens=cfg.llm.max_tokens,
+            extra_body=cfg.llm.extra_body,
         )
         consolidation_llm = LLMClient(consolidation_llm_config)
         logger.info(

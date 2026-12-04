@@ -47,6 +47,17 @@ def _env_int_or_none(key: str, default: int | None = None) -> int | None:
     return int(raw)
 
 
+def _env_json_object(key: str) -> dict:
+    """Parse an env var as a JSON object, treating empty as {}."""
+    raw = os.environ.get(key, "")
+    if not raw:
+        return {}
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} must be a JSON object")
+    return value
+
+
 def _env_float(key: str, default: float) -> float:
     return float(os.environ.get(key, str(default)))
 
@@ -130,9 +141,29 @@ class LLMConfig:
     reasoning_effort: str | None = field(
         default_factory=lambda: _env("LLM_REASONING_EFFORT") or None
     )
+    # Upper bound for generated tokens. Self-hosted servers such as vLLM
+    # reject requests where prompt + max_tokens exceeds the context length.
+    max_tokens: int = field(default_factory=lambda: _env_int("LLM_MAX_TOKENS", 16384))
+    # Provider-specific request fields, e.g. vLLM chat_template_kwargs.
+    extra_body: dict = field(default_factory=lambda: _env_json_object("LLM_EXTRA_BODY"))
 
     def __post_init__(self) -> None:
         from mnemory.inference import managed_endpoint, token_supplier
+
+        reserved = {
+            "model",
+            "messages",
+            "temperature",
+            "max_tokens",
+            "max_completion_tokens",
+            "response_format",
+            "reasoning_effort",
+        } & set(self.extra_body)
+        if reserved:
+            raise ValueError(
+                f"LLM_EXTRA_BODY must not set {sorted(reserved)}; "
+                "use the dedicated settings instead"
+            )
 
         endpoint = managed_endpoint()
         if endpoint:

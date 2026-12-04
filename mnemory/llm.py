@@ -330,13 +330,15 @@ def _rejected_param_from_message(message: str, params: dict[str, Any]) -> str:
     lowered = message.lower()
     if "unsupported" not in lowered and "not support" not in lowered:
         return ""
-    # A message naming a parameter outranks the generic thinking phrase:
-    # "Unsupported parameter 'max_tokens' for this reasoning model".
-    for name in ("max_tokens", "temperature", "reasoning_effort"):
-        if name in params and name in lowered:
-            return name
-    if "reasoning_effort" in params and "support thinking" in lowered:
+    # Ollama: '"<model>" does not support thinking'
+    if "reasoning_effort" in params and "does not support thinking" in lowered:
         return "reasoning_effort"
+    # "Unsupported parameter 'max_tokens' for this reasoning model"
+    for name in ("max_tokens", "temperature", "reasoning_effort"):
+        if name in params and re.search(
+            rf"parameter:?\s*['\"`]?{name}\b|['\"`]{name}['\"`]", lowered
+        ):
+            return name
     return ""
 
 

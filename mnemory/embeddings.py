@@ -28,8 +28,8 @@ def _observe_embedding(method: str, duration: float) -> None:
 def _rejects_dimensions(error: BadRequestError) -> bool:
     """True when the provider explicitly rejects the dimensions parameter."""
     body = error.body if isinstance(error.body, dict) else {}
-    if body.get("param") == "dimensions":
-        return True
+    if body.get("param"):
+        return body["param"] == "dimensions"
     message = str(body.get("message") or "").lower()
     # vLLM: 'Model "BAAI/bge-m3" does not support matryoshka representation'
     return "matryoshka" in message or (

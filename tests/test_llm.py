@@ -210,7 +210,8 @@ class TestOpenWeightServers:
                     400,
                     json={
                         "error": {
-                            "message": '"qwen" does not support thinking',
+                            # Ollama; the model label can look like a field.
+                            "message": '"temperature" does not support thinking',
                             "type": "invalid_request_error",
                             "param": None,
                             "code": None,
@@ -225,6 +226,7 @@ class TestOpenWeightServers:
         assert client.generate(messages) == '{"ok": true}'
         assert client.generate(messages) == '{"ok": true}'
         assert [("reasoning_effort" in r) for r in requests] == [True, False, False]
+        assert all(r["temperature"] == 0.1 for r in requests)
 
     def test_sends_extra_body_and_max_tokens_from_env(self, monkeypatch):
         monkeypatch.setenv(

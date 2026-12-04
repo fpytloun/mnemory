@@ -93,8 +93,10 @@ CONSOLIDATION_REASONING_EFFORT=
   Changing the embedding model or `EMBED_DIMS` on an existing instance does
   not resize the Qdrant collection; stored memories must be reindexed.
 - Reasoning text that a thinking model writes before its JSON answer, with or
-  without the opening `<think>` tag, is ignored when parsing. Turning
-  thinking off is still faster and more reliable for structured output.
+  without the opening `<think>` tag, is ignored when parsing. Plain-text
+  `ask_memories` answers are not parsed, so they include that reasoning when
+  the server omits the opening tag. Disable thinking or enable the server's
+  reasoning parser (vLLM `--reasoning-parser`) for thinking models.
 - `reasoning_effort` is dropped automatically when the server rejects it
   (Ollama with non-thinking models). Servers that silently ignore it need no
   change. On recent vLLM it toggles thinking, so leave it empty for models

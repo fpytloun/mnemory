@@ -35,6 +35,8 @@ class LLMClient:
         self._model = config.model
         self._temperature = config.temperature
         self._reasoning_effort = config.reasoning_effort
+        self._max_tokens = config.max_tokens
+        self._extra_body = config.extra_body
         self._supports_structured: bool | None = None
         # Tracks unsupported parameters for this model/provider.
         # Maps param name -> fix action. Populated on first BadRequestError.
@@ -46,7 +48,7 @@ class LLMClient:
         *,
         json_schema: dict[str, Any] | None = None,
         temperature: float | None = None,
-        max_tokens: int = 16384,
+        max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         operation: str = "unknown",
     ) -> str:
@@ -57,7 +59,7 @@ class LLMClient:
             json_schema: If provided, attempts structured output first
                          (json_schema mode), falling back to json_object mode.
             temperature: Override default temperature.
-            max_tokens: Maximum tokens to generate.
+            max_tokens: Maximum tokens to generate (default LLM_MAX_TOKENS).
             reasoning_effort: Override instance-level reasoning effort for this
                               call only. Pass a value like "medium" or "high"
                               to override, or None to use the instance default.
@@ -68,6 +70,7 @@ class LLMClient:
             The raw content string from the LLM response.
         """
         temp = temperature if temperature is not None else self._temperature
+        max_tokens = max_tokens or self._max_tokens
 
         t0 = time.monotonic()
 
@@ -243,6 +246,9 @@ class LLMClient:
         if effective_effort and "reasoning_effort" not in self._param_fixes:
             params["reasoning_effort"] = effective_effort
 
+        if self._extra_body:
+            params["extra_body"] = self._extra_body
+
         return params
 
     def _try_fix_params(
@@ -263,13 +269,16 @@ class LLMClient:
         if not isinstance(error_body, dict):
             return False
 
-        param = error_body.get("param", "")
-        code = error_body.get("code", "")
+        param = error_body.get("param") or ""
+        code = error_body.get("code") or ""
 
-        if not param or code not in (
-            "unsupported_parameter",
-            "unsupported_value",
-        ):
+        if code not in ("unsupported_parameter", "unsupported_value"):
+            # Self-hosted servers (vLLM, Ollama) report rejected fields
+            # only in the message, without OpenAI's param/code fields.
+            param = _rejected_param_from_message(
+                str(error_body.get("message") or ""), params
+            )
+        if not param:
             return False
 
         # Already tried to fix this param — don't loop
@@ -310,6 +319,19 @@ class LLMClient:
         return False
 
 
+def _rejected_param_from_message(message: str, params: dict[str, Any]) -> str:
+    """Identify an optional request parameter named in a provider error."""
+    lowered = message.lower()
+    if "reasoning_effort" in params and (
+        "reasoning" in lowered or "thinking" in lowered
+    ):
+        return "reasoning_effort"
+    for name in ("max_tokens", "temperature"):
+        if name in params and name in lowered and "unsupported" in lowered:
+            return name
+    return ""
+
+
 def _clean_response(text: str) -> str:
     """Strip markdown code fences and <think> blocks from LLM output.
 
@@ -319,6 +341,12 @@ def _clean_response(text: str) -> str:
     """
     # Remove <think>...</think> blocks (DeepSeek reasoning)
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+
+    # Thinking models served without a reasoning parser (e.g. Qwen3 on
+    # vLLM) open <think> in the chat template, so the content starts with
+    # reasoning text and contains only the closing tag.
+    if "</think>" in text and not text.lstrip().startswith(("{", "[", "```")):
+        text = text.rsplit("</think>", 1)[1]
 
     # Remove markdown code fences
     text = text.strip()

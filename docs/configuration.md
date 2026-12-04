@@ -34,11 +34,13 @@ Data is stored in `~/.mnemory/` by default. Override with `DATA_DIR` env var. In
 | `LLM_API_KEY` | (falls back to `OPENAI_API_KEY`) | API key for LLM provider |
 | `LLM_BASE_URL` | (falls back to `OPENAI_API_BASE`, then `https://api.openai.com/v1`) | OpenAI-compatible API base URL |
 | `LLM_MODEL` | `gpt-5.4-mini` | LLM model for fact extraction and deduplication |
-| `LLM_REASONING_EFFORT` | | Reasoning effort for LLM (none/minimal/low/medium/high). Models that don't support it auto-skip. |
+| `LLM_REASONING_EFFORT` | | Reasoning effort for LLM (none/minimal/low/medium/high). Dropped automatically when the provider rejects it. |
+| `LLM_MAX_TOKENS` | `16384` | Maximum generated tokens per LLM call. Lower it when a self-hosted server rejects requests that exceed the model context length |
+| `LLM_EXTRA_BODY` | | JSON object with provider-specific request fields sent with every LLM call, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` for vLLM |
 | `EMBED_MODEL` | `text-embedding-3-small` | Embedding model |
 | `EMBED_BASE_URL` | (falls back to `LLM_BASE_URL`) | Separate base URL for embeddings |
 | `EMBED_API_KEY` | (falls back to `LLM_API_KEY`) | Separate API key for embedding provider |
-| `EMBED_DIMS` | `1536` | Embedding dimensions |
+| `EMBED_DIMS` | `1536` | Embedding dimensions. Sent as `dimensions`; omitted automatically for models that reject it. Must match the vectors the model returns |
 
 ### Model Selection
 
@@ -62,6 +64,39 @@ LLM_API_KEY=gsk-your-groq-key
 EMBED_API_KEY=sk-your-openai-key               # embeddings stay on OpenAI
 EMBED_BASE_URL=https://api.openai.com/v1
 ```
+
+### Self-hosted open-weight models
+
+Any OpenAI-compatible server works: vLLM, Ollama, llama.cpp, LM Studio, TEI.
+The LLM must support `response_format` with `json_schema` or `json_object`.
+
+```bash
+LLM_BASE_URL=http://vllm:8000/v1
+LLM_API_KEY=none
+LLM_MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507
+EMBED_MODEL=BAAI/bge-m3
+EMBED_DIMS=1024                 # the model's native output size
+# Thinking models without a server-side reasoning parser: turn thinking off
+LLM_EXTRA_BODY={"chat_template_kwargs": {"enable_thinking": false}}
+# Do not send the standalone reasoning defaults to non-reasoning models
+FIND_REASONING_EFFORT=
+FSCK_REASONING_EFFORT=
+CONSOLIDATION_REASONING_EFFORT=
+```
+
+- `EMBED_DIMS` must equal the embedding model's output size (bge-m3: 1024,
+  nomic-embed-text: 768). mnemory sends it as `dimensions` and drops the
+  parameter when the server rejects it (vLLM does this for models without
+  Matryoshka support). A size mismatch fails with a clear error.
+- Reasoning text that a thinking model writes into the content, with or
+  without the opening `<think>` tag, is removed before parsing. Turning
+  thinking off is still faster and more reliable for structured output.
+- `reasoning_effort` is dropped automatically when the server rejects it
+  (Ollama with non-thinking models). Servers that silently ignore it need no
+  change. On recent vLLM it toggles thinking, so leave it empty for models
+  where you disable thinking.
+- Lower `LLM_MAX_TOKENS` if the server rejects requests because prompt plus
+  `max_tokens` exceeds the model context length.
 
 **Not recommended:** `gpt-oss-20b` fails security/injection e2e tests and has lower extraction quality (78/80 vs 80/80 for `gpt-oss-120b`). The smaller model is too aggressive in refusing to extract facts from content that contains boundary tag characters, and occasionally fails to generate session summaries.
 

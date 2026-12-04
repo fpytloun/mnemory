@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
+import httpx
 import pytest
+from openai import OpenAI
 
 from mnemory.config import LLMConfig
 from mnemory.llm import LLMClient, _clean_response, parse_json_response
@@ -134,3 +137,104 @@ class TestBuildParamsReasoningEffort:
         client._param_fixes["reasoning_effort"] = "remove"
         params = client._build_params([], None, 0.1, 2000, reasoning_effort="high")
         assert "reasoning_effort" not in params
+
+
+# ── Open-weight servers (vLLM, Ollama) ──────────────────────────────
+
+
+def _client_with_server(handler, monkeypatch, **config) -> LLMClient:
+    """LLMClient whose OpenAI SDK talks to an in-process fake server."""
+    real_openai = OpenAI
+
+    def make_openai(**kwargs):
+        return real_openai(
+            **kwargs,
+            max_retries=0,
+            http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr("mnemory.llm.OpenAI", make_openai)
+    return LLMClient(
+        LLMConfig(model="qwen", base_url="http://vllm/v1", api_key="none", **config)
+    )
+
+
+def _completion(content: str) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "qwen",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": content},
+                }
+            ],
+        },
+    )
+
+
+class TestOpenWeightServers:
+    def test_strips_reasoning_without_opening_think_tag(self):
+        # Qwen3 on vLLM without a reasoning parser: <think> is in the prompt.
+        text = (
+            'I must return {"key": ...}.\nLet me check.\n</think>\n\n{"key": "value"}'
+        )
+        assert parse_json_response(text) == {"key": "value"}
+
+    def test_keeps_json_that_mentions_think_tag(self):
+        text = '{"text": "User wrote </think> in a prompt"}'
+        assert parse_json_response(text) == {"text": "User wrote </think> in a prompt"}
+
+    def test_drops_reasoning_effort_rejected_by_ollama(self, monkeypatch):
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            requests.append(body)
+            if "reasoning_effort" in body:
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": '"qwen" does not support thinking',
+                            "type": "invalid_request_error",
+                            "param": None,
+                            "code": None,
+                        }
+                    },
+                )
+            return _completion('{"ok": true}')
+
+        client = _client_with_server(handler, monkeypatch, reasoning_effort="low")
+        messages = [{"role": "user", "content": "hi"}]
+
+        assert client.generate(messages) == '{"ok": true}'
+        assert client.generate(messages) == '{"ok": true}'
+        assert [("reasoning_effort" in r) for r in requests] == [True, False, False]
+
+    def test_sends_extra_body_and_max_tokens_from_env(self, monkeypatch):
+        monkeypatch.setenv(
+            "LLM_EXTRA_BODY", '{"chat_template_kwargs": {"enable_thinking": false}}'
+        )
+        monkeypatch.setenv("LLM_MAX_TOKENS", "4096")
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content))
+            return _completion('{"ok": true}')
+
+        client = _client_with_server(handler, monkeypatch)
+        client.generate([{"role": "user", "content": "hi"}])
+
+        assert requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert requests[0]["max_tokens"] == 4096
+
+    def test_rejects_non_object_extra_body(self, monkeypatch):
+        monkeypatch.setenv("LLM_EXTRA_BODY", "[1]")
+        with pytest.raises(ValueError, match="LLM_EXTRA_BODY"):
+            LLMConfig()

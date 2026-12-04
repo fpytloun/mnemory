@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from mnemory.config import EmbedConfig
 
@@ -39,6 +39,9 @@ class EmbeddingClient:
         )
         self._model = config.model
         self._dims = config.dims
+        # Models without Matryoshka support (e.g. bge-m3 on vLLM) reject
+        # the dimensions parameter. Cleared on the first such rejection.
+        self._send_dimensions = True
 
     @property
     def dims(self) -> int:
@@ -52,11 +55,7 @@ class EmbeddingClient:
         """
         t0 = time.monotonic()
         text = text.replace("\n", " ")
-        response = self._client.embeddings.create(
-            input=[text],
-            model=self._model,
-            dimensions=self._dims,
-        )
+        response = self._create([text])
         duration = time.monotonic() - t0
         logger.debug(
             "Embedding: method=embed model=%s duration_ms=%d",
@@ -64,7 +63,7 @@ class EmbeddingClient:
             int(duration * 1000),
         )
         _observe_embedding("embed", duration)
-        return response.data[0].embedding
+        return response[0]
 
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         """Embed multiple texts in a single API call.
@@ -85,11 +84,7 @@ class EmbeddingClient:
         # OpenAI supports up to ~2048 inputs per batch call, but we
         # typically have <10 facts per add_memory call.
         cleaned = [t.replace("\n", " ") for t in texts]
-        response = self._client.embeddings.create(
-            input=cleaned,
-            model=self._model,
-            dimensions=self._dims,
-        )
+        response = self._create(cleaned)
         duration = time.monotonic() - t0
         logger.debug(
             "Embedding: method=embed_batch model=%s count=%d duration_ms=%d",
@@ -98,6 +93,36 @@ class EmbeddingClient:
             int(duration * 1000),
         )
         _observe_embedding("embed_batch", duration)
-        # Response data is sorted by index, but sort explicitly to be safe
-        sorted_data = sorted(response.data, key=lambda d: d.index)
-        return [d.embedding for d in sorted_data]
+        return response
+
+    def _create(self, texts: list[str]) -> list[list[float]]:
+        """Call the embeddings API and return vectors in input order."""
+        while True:
+            kwargs = {"dimensions": self._dims} if self._send_dimensions else {}
+            try:
+                response = self._client.embeddings.create(
+                    input=texts, model=self._model, **kwargs
+                )
+                break
+            except BadRequestError as e:
+                message = str(e).lower()
+                if not self._send_dimensions or not (
+                    "dimension" in message or "matryoshka" in message
+                ):
+                    raise
+                logger.info(
+                    "Embedding model %s does not accept dimensions, "
+                    "using its native size",
+                    self._model,
+                )
+                self._send_dimensions = False
+
+        vectors = [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
+        for vector in vectors:
+            if len(vector) != self._dims:
+                raise ValueError(
+                    f"Embedding model {self._model} returned {len(vector)} "
+                    f"dimensions but EMBED_DIMS is {self._dims}. Set EMBED_DIMS "
+                    "to the model's output size."
+                )
+        return vectors

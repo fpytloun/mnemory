@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.17.0] — 2026-12-06
+
+### Added
+
+- Support self-hosted open-weight LLM and embedding servers such as vLLM,
+  Ollama, llama.cpp, LM Studio and TEI. Add `LLM_MAX_TOKENS` and
+  `LLM_EXTRA_BODY` for provider-specific limits and request fields. See
+  [self-hosted open-weight models](docs/configuration.md#self-hosted-open-weight-models).
+
+### Fixed
+
+- Drop `reasoning_effort`, `max_tokens`, `temperature` or embedding
+  `dimensions` only when the provider explicitly rejects them, and report a
+  clear error when embeddings do not match `EMBED_DIMS`.
+- Parse JSON answers from thinking models whose output starts with reasoning
+  text before `</think>`.
+- Accept deduplication SKIP decisions that echo the matched memory instead of
+  discarding the whole batch.
+
 ## [1.16.0] — 2026-11-22
 
 ### Added

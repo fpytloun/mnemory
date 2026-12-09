@@ -25,12 +25,12 @@
   "author": "Filip Pytloun <filip@pytloun.cz>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/fpytloun/mnemory.git",
+    "url": "https://github.com/cognisrun/mnemory.git",
     "directory": "integrations/opencode"
   },
-  "homepage": "https://github.com/fpytloun/mnemory/tree/main/integrations/opencode",
+  "homepage": "https://github.com/cognisrun/mnemory/tree/main/integrations/opencode",
   "bugs": {
-    "url": "https://github.com/fpytloun/mnemory/issues"
+    "url": "https://github.com/cognisrun/mnemory/issues"
   },
   "peerDependencies": {
     "@opencode-ai/plugin": ">=1.0.0"

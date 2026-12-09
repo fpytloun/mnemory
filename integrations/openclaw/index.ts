@@ -1,7 +1,7 @@
 /**
  * OpenClaw Mnemory Plugin
  *
- * Long-term memory backed by a mnemory server (https://github.com/fpytloun/mnemory).
+ * Long-term memory backed by a mnemory server (https://github.com/cognisrun/mnemory).
  * Provides auto-recall (inject relevant memories before each agent turn),
  * auto-capture (extract and store memories after conversations), and
  * explicit memory tools (search, add, update, delete, list).

@@ -1,6 +1,6 @@
 # @fpytloun/opencode-mnemory
 
-OpenCode plugin for [mnemory](https://github.com/fpytloun/mnemory) — persistent AI memory with automatic recall, automatic capture, and 16 explicit memory tools.
+OpenCode plugin for [mnemory](https://github.com/cognisrun/mnemory) — persistent AI memory with automatic recall, automatic capture, and 16 explicit memory tools.
 
 **No MCP server configuration needed.** All memory tools are built into the plugin.
 

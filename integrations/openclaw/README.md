@@ -1,6 +1,6 @@
 # OpenClaw Plugin -- Mnemory
 
-An [OpenClaw](https://openclaw.ai) plugin that provides long-term semantic memory backed by a [mnemory](https://github.com/fpytloun/mnemory) server.
+An [OpenClaw](https://openclaw.ai) plugin that provides long-term semantic memory backed by a [mnemory](https://github.com/cognisrun/mnemory) server.
 
 ## Features
 
@@ -12,7 +12,7 @@ An [OpenClaw](https://openclaw.ai) plugin that provides long-term semantic memor
 
 ## Prerequisites
 
-A running [mnemory](https://github.com/fpytloun/mnemory) server accessible via HTTP.
+A running [mnemory](https://github.com/cognisrun/mnemory) server accessible via HTTP.
 
 ## Install
 

@@ -1,7 +1,7 @@
 /**
  * OpenCode Mnemory Plugin
  *
- * Persistent AI memory backed by a mnemory server (https://github.com/fpytloun/mnemory).
+ * Persistent AI memory backed by a mnemory server (https://github.com/cognisrun/mnemory).
  * Provides automatic recall (inject relevant memories before each LLM call),
  * automatic capture (extract and store memories after conversations), and
  * 16 explicit memory tools (search, add, update, delete, artifacts).

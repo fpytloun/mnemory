@@ -1,6 +1,6 @@
 # Hermes Agent Plugin -- Mnemory
 
-A [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that provides long-term semantic memory backed by a [mnemory](https://github.com/fpytloun/mnemory) server.
+A [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that provides long-term semantic memory backed by a [mnemory](https://github.com/cognisrun/mnemory) server.
 
 ## Features
 
@@ -12,7 +12,7 @@ A [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that provi
 
 ## Prerequisites
 
-A running [mnemory](https://github.com/fpytloun/mnemory) server accessible via HTTP.
+A running [mnemory](https://github.com/cognisrun/mnemory) server accessible via HTTP.
 
 ## Install
 

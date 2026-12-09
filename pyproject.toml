@@ -57,9 +57,9 @@ dev = [
 mnemory = "mnemory.server:main"
 
 [project.urls]
-Homepage = "https://github.com/fpytloun/mnemory"
-Repository = "https://github.com/fpytloun/mnemory"
-Issues = "https://github.com/fpytloun/mnemory/issues"
+Homepage = "https://github.com/cognisrun/mnemory"
+Repository = "https://github.com/cognisrun/mnemory"
+Issues = "https://github.com/cognisrun/mnemory/issues"
 
 [tool.ruff]
 target-version = "py311"

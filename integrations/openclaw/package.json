@@ -1,6 +1,6 @@
 {
   "name": "@fpytloun/openclaw-mnemory",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "OpenClaw plugin for mnemory — long-term semantic memory with auto-recall/capture and explicit tools",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@fpytloun/opencode-mnemory",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenCode plugin for mnemory — persistent AI memory with auto-recall, auto-capture, and explicit memory tools",
   "type": "module",
   "main": "./index.ts",

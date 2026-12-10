@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.1] — 2026-12-10
+
+### Changed
+
+- Publish release images under the `cognisrun` organization. Previously
+  published images remain available at their existing addresses.
+
 ## [1.17.0] — 2026-12-06
 
 ### Added

@@ -1,8 +1,18 @@
 name: Publish npm Packages
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin to publish
+        required: true
+        type: choice
+        options: [openclaw, opencode]
+      scope:
+        description: npm scope with a configured trusted publisher
+        required: true
+        type: choice
+        options: [cognisrun, fpytloun]
 
 permissions:
   contents: read
@@ -11,14 +21,13 @@ permissions:
 jobs:
   openclaw-publish:
     runs-on: ubuntu-latest
-    # Only publish when the release tag starts with "openclaw-v"
-    if: startsWith(github.event.release.tag_name, 'openclaw-v')
+    if: github.repository == 'cognisrun/mnemory' && github.ref == 'refs/heads/main' && inputs.plugin == 'openclaw'
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
       # Trusted publishing requires npm >= 11.5.1
@@ -35,19 +44,22 @@ jobs:
 
       - name: Publish to npm
         working-directory: integrations/openclaw
-        run: npm publish --access public --provenance
-        # No NODE_AUTH_TOKEN needed — OIDC handles auth
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          case "$SCOPE" in cognisrun|fpytloun) ;; *) exit 2 ;; esac
+          npm pkg set "name=@${SCOPE}/openclaw-mnemory"
+          npm publish --access public --provenance
 
   opencode-publish:
     runs-on: ubuntu-latest
-    # Only publish when the release tag starts with "opencode-v"
-    if: startsWith(github.event.release.tag_name, 'opencode-v')
+    if: github.repository == 'cognisrun/mnemory' && github.ref == 'refs/heads/main' && inputs.plugin == 'opencode'
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
       # Trusted publishing requires npm >= 11.5.1
@@ -56,6 +68,9 @@ jobs:
 
       - name: Publish to npm
         working-directory: integrations/opencode
-        run: npm publish --access public --provenance
-        # No NODE_AUTH_TOKEN needed — OIDC handles auth
-        # No npm install needed — no runtime dependencies (only peer deps)
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          case "$SCOPE" in cognisrun|fpytloun) ;; *) exit 2 ;; esac
+          npm pkg set "name=@${SCOPE}/opencode-mnemory"
+          npm publish --access public --provenance
